@@ -5,6 +5,7 @@ import ical from 'ical-generator';
 import fetch, {BodyInit} from 'node-fetch';
 
 const BASE_URL = 'https://residents.nocatee.com';
+const ALL_DAY_THRESHOLD_MS = 48 * 60 * 60 * 1000;
 
 export default async function main(
   request: VercelRequest,
@@ -60,10 +61,20 @@ export default async function main(
     }
 
     const url = BASE_URL + jsonEvent.url;
+    const isAllDay =
+      new Date(jsonEvent.end).getTime() - new Date(jsonEvent.start).getTime() >
+      ALL_DAY_THRESHOLD_MS;
+    const allDayEnd = new Date(`${jsonEvent.end.slice(0, 10)}T00:00:00`);
+    // ICS all-day end dates are exclusive; include the final event day.
+    allDayEnd.setDate(allDayEnd.getDate() + 1);
+
     calendar.createEvent({
       id,
-      start: jsonEvent.start,
-      end: jsonEvent.end,
+      start: isAllDay
+        ? `${jsonEvent.start.slice(0, 10)}T00:00:00`
+        : jsonEvent.start,
+      end: isAllDay ? allDayEnd : jsonEvent.end,
+      allDay: isAllDay,
       summary: jsonEvent.title,
       url,
       location: {
@@ -75,6 +86,10 @@ export default async function main(
   }
 
   response.setHeader('Content-Type', 'text/calendar; charset=utf-8');
+  response.setHeader(
+    'Cache-Control',
+    'public, max-age=0, s-maxage=3600, stale-while-revalidate=3600',
+  );
   response.setHeader(
     'Content-Disposition',
     'attachment; filename="nocatee-events.ics"',
